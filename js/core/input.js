@@ -11,6 +11,7 @@ export class InputManager {
     this.pressTimestamps = [];
     this.bpm = 0;
     this.tempoFactor = 0;
+    this.comboStreak = 0;
     this._onPress = null;
     this._onRelease = null;
     this._holdRaf = null;
@@ -61,6 +62,15 @@ export class InputManager {
 
   _registerPress() {
     const now = performance.now();
+    const prev = this.pressTimestamps[this.pressTimestamps.length - 1];
+    const gap = prev !== undefined ? now - prev : Infinity;
+
+    if (gap < 400) {
+      this.comboStreak++;
+    } else {
+      this.comboStreak = 1;
+    }
+
     this.pressCount++;
     savePressCount(this.pressCount);
     this.pressTimestamps.push(now);

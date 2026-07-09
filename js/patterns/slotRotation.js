@@ -1,6 +1,8 @@
 /**
  * パターンA: スロット・ローテーション
  */
+import { getPerf, applyGlow, clearGlow } from '../core/performance.js';
+
 export class SlotRotation {
   constructor() {
     /** @type {{ radius: number, segments: number, angle: number, speed: number, targetAngle: number, stopping: boolean, stopDelay: number, sides: number }[]} */
@@ -16,13 +18,14 @@ export class SlotRotation {
    * @param {number} tempoFactor
    */
   trigger(cx, cy, holdMs, tempoFactor) {
-    const count = 3 + Math.floor(tempoFactor * 3);
+    const perf = getPerf();
+    const count = Math.min(perf.slotRings, 3 + Math.floor(tempoFactor * 3));
     this.rings = [];
     const baseRadius = 60 + (1 - tempoFactor) * 40;
 
     for (let i = 0; i < count; i++) {
       const radius = baseRadius + i * (35 + tempoFactor * 15);
-      const segments = 6 + i * 2;
+      const segments = Math.min(perf.slotSegments, 6 + i * 2);
       const speed = (8 + tempoFactor * 20 + holdMs * 0.02) * (i % 2 === 0 ? 1 : -1);
       const targetAngle = (Math.PI * 2 / segments) * Math.floor(Math.random() * segments);
       this.rings.push({
@@ -88,7 +91,6 @@ export class SlotRotation {
     ctx.globalAlpha = this.fadeAlpha;
 
     const colors = [palette.primary, palette.secondary, palette.accent];
-    const glow = tempoFactor > 0.6;
 
     for (let ri = 0; ri < this.rings.length; ri++) {
       const ring = this.rings[ri];
@@ -98,13 +100,9 @@ export class SlotRotation {
       ctx.translate(ring.cx, ring.cy);
       ctx.rotate(ring.angle);
 
-      if (glow) {
-        ctx.shadowColor = palette.glow;
-        ctx.shadowBlur = 20;
-      }
-
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.5 + (1 - tempoFactor) * 1.5;
+      applyGlow(ctx, palette, tempoFactor, 0.6);
       ctx.beginPath();
 
       for (let s = 0; s < ring.segments; s++) {
@@ -115,11 +113,10 @@ export class SlotRotation {
       }
 
       ctx.stroke();
-
       ctx.beginPath();
       ctx.arc(0, 0, ring.radius, 0, Math.PI * 2);
       ctx.stroke();
-
+      clearGlow(ctx);
       ctx.restore();
     }
     ctx.restore();

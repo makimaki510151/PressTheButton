@@ -1,7 +1,8 @@
 /**
  * パターンB: 万華鏡トライアングル
- * 放射対称 + 鏡像反射で万華鏡的なポリゴンを描画
  */
+import { getPerf, applyGlow, clearGlow } from '../core/performance.js';
+
 export class TriangleMesh {
   constructor() {
     /** @type {{ angle: number, radius: number, angleVel: number, radiusVel: number }[]} */
@@ -32,7 +33,9 @@ export class TriangleMesh {
     this._cx = cx;
     this._cy = cy;
     this._maxR = Math.min(w, h) * (0.32 + (1 - tempoFactor) * 0.12);
-    const newFolds = tempoFactor > 0.65 ? 8 : tempoFactor > 0.3 ? 6 : 5;
+    const perf = getPerf();
+    let newFolds = tempoFactor > 0.65 ? 8 : tempoFactor > 0.3 ? 6 : 5;
+    newFolds = Math.min(newFolds, perf.triangleFoldsMax);
     if (this.wedgePoints.length > 0 && this.folds !== newFolds) {
       this.wedgePoints = [];
     }
@@ -136,7 +139,8 @@ export class TriangleMesh {
   draw(ctx, palette, tempoFactor) {
     if (this.wedgePoints.length < 2 || this.fadeAlpha <= 0) return;
 
-    const glow = tempoFactor > 0.55;
+    const perf = getPerf();
+    const useGlow = perf.glow && tempoFactor > 0.55;
     const scale = 1 + this.pulse * 0.06 * (1 - tempoFactor * 0.5);
 
     ctx.save();
@@ -145,10 +149,12 @@ export class TriangleMesh {
     ctx.translate(-this._cx, -this._cy);
 
     for (let f = 0; f < this.folds; f++) {
-      this._drawWedge(ctx, f, palette, tempoFactor, glow);
+      this._drawWedge(ctx, f, palette, tempoFactor, useGlow, perf.triangleInner);
     }
 
-    this._drawCenterGlow(ctx, palette, tempoFactor, glow);
+    if (useGlow) {
+      this._drawCenterGlow(ctx, palette, tempoFactor);
+    }
     ctx.restore();
   }
 
@@ -157,9 +163,10 @@ export class TriangleMesh {
    * @param {number} foldIndex
    * @param {import('../core/palette.js').Palette} palette
    * @param {number} tempoFactor
-   * @param {boolean} glow
+   * @param {boolean} useGlow
+   * @param {boolean} drawInner
    */
-  _drawWedge(ctx, foldIndex, palette, tempoFactor, glow) {
+  _drawWedge(ctx, foldIndex, palette, tempoFactor, useGlow, drawInner) {
     const wedgeAngle = (Math.PI * 2) / this.folds;
     const baseAngle = this.rotation + foldIndex * wedgeAngle;
     const mirror = foldIndex % 2 === 1;
@@ -179,40 +186,27 @@ export class TriangleMesh {
     const center = { x: this._cx, y: this._cy };
 
     ctx.save();
-    if (glow) {
+    if (useGlow && getPerf().composite) {
       ctx.globalCompositeOperation = 'lighter';
     }
-    ctx.globalAlpha = this.fadeAlpha * (glow ? 0.55 : 0.75);
+    ctx.globalAlpha = this.fadeAlpha * (useGlow ? 0.55 : 0.75);
 
     for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      this._fillTriangle(ctx, center, a, b, palette, i, foldIndex, tempoFactor, glow);
+      this._fillTriangle(ctx, center, pts[i], pts[i + 1], palette, i, foldIndex);
     }
 
-    if (pts.length > 3) {
+    if (drawInner && pts.length > 3) {
       for (let i = 1; i < pts.length - 2; i++) {
-        this._fillTriangle(ctx, pts[i], pts[i + 1], pts[i + 2], palette, i + 10, foldIndex, tempoFactor, false);
+        this._fillTriangle(ctx, pts[i], pts[i + 1], pts[i + 2], palette, i + 10, foldIndex);
       }
     }
 
-    ctx.globalAlpha = this.fadeAlpha * 0.35;
+    ctx.globalAlpha = this.fadeAlpha * 0.3;
     ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 0.6 + (1 - tempoFactor) * 0.4;
-    if (glow) {
-      ctx.shadowColor = palette.glow;
-      ctx.shadowBlur = 8;
-    }
-    for (let i = 1; i < pts.length; i++) {
-      ctx.beginPath();
-      ctx.moveTo(center.x, center.y);
-      ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.stroke();
-    }
-
+    ctx.lineWidth = 0.5;
     ctx.beginPath();
-    ctx.moveTo(pts[1].x, pts[1].y);
-    for (let i = 2; i < pts.length; i++) {
+    for (let i = 1; i < pts.length; i++) {
+      ctx.moveTo(center.x, center.y);
       ctx.lineTo(pts[i].x, pts[i].y);
     }
     ctx.stroke();
@@ -223,35 +217,24 @@ export class TriangleMesh {
   /**
    * @param {CanvasRenderingContext2D} ctx
    * @param {{ x: number, y: number }} a
-   * @param {{ x: number, y: number, radius?: number, angle?: number }} b
-   * @param {{ x: number, y: number, radius?: number, angle?: number }} c
+   * @param {{ x: number, y: number }} b
+   * @param {{ x: number, y: number }} c
    * @param {import('../core/palette.js').Palette} palette
    * @param {number} seed
    * @param {number} foldIndex
-   * @param {number} tempoFactor
-   * @param {boolean} glow
    */
-  _fillTriangle(ctx, a, b, c, palette, seed, foldIndex, tempoFactor, glow) {
+  _fillTriangle(ctx, a, b, c, palette, seed, foldIndex) {
     const mx = (a.x + b.x + c.x) / 3;
     const my = (a.y + b.y + c.y) / 3;
     const dist = Math.hypot(mx - this._cx, my - this._cy);
     const t = (dist / this._maxR + this.hueShift + seed * 0.07 + foldIndex * 0.04) % 1;
-
-    const grad = ctx.createRadialGradient(this._cx, this._cy, 0, mx, my, dist * 0.8 + 30);
-    grad.addColorStop(0, this._shiftColor(palette.accent, t, 0.6));
-    grad.addColorStop(0.45, this._shiftColor(palette.primary, t + 0.2, 0.8));
-    grad.addColorStop(1, this._shiftColor(palette.secondary, t + 0.5, 0.35));
 
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.lineTo(c.x, c.y);
     ctx.closePath();
-    ctx.fillStyle = grad;
-    if (glow) {
-      ctx.shadowColor = palette.glow;
-      ctx.shadowBlur = 12 + tempoFactor * 10;
-    }
+    ctx.fillStyle = this._shiftColor(palette.primary, t, 0.35 + (1 - dist / this._maxR) * 0.35);
     ctx.fill();
   }
 
@@ -259,25 +242,21 @@ export class TriangleMesh {
    * @param {CanvasRenderingContext2D} ctx
    * @param {import('../core/palette.js').Palette} palette
    * @param {number} tempoFactor
-   * @param {boolean} glow
    */
-  _drawCenterGlow(ctx, palette, tempoFactor, glow) {
+  _drawCenterGlow(ctx, palette, tempoFactor) {
     ctx.save();
     ctx.globalAlpha = this.fadeAlpha * (0.2 + this.pulse * 0.15);
     const r = 12 + tempoFactor * 8 + this.pulse * 10;
     const grad = ctx.createRadialGradient(this._cx, this._cy, 0, this._cx, this._cy, r);
     grad.addColorStop(0, palette.accent);
-    grad.addColorStop(0.5, this._shiftColor(palette.primary, this.hueShift, 0.5));
     grad.addColorStop(1, 'transparent');
     ctx.fillStyle = grad;
-    if (glow) {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.shadowColor = palette.glow;
-      ctx.shadowBlur = 25;
-    }
+    if (getPerf().composite) ctx.globalCompositeOperation = 'lighter';
+    applyGlow(ctx, palette, tempoFactor);
     ctx.beginPath();
     ctx.arc(this._cx, this._cy, r, 0, Math.PI * 2);
     ctx.fill();
+    clearGlow(ctx);
     ctx.restore();
   }
 

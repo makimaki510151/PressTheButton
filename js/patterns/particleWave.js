@@ -1,6 +1,5 @@
-/**
- * パターンC: パーティクル・ウェーブ
- */
+import { getPerf, applyGlow, clearGlow } from '../core/performance.js';
+
 export class ParticleWave {
   constructor() {
     /** @type {{ x: number, y: number, vx: number, vy: number, life: number, maxLife: number, size: number, shape: number, rotation: number }[]} */
@@ -11,23 +10,28 @@ export class ParticleWave {
     this._cy = 0;
   }
 
-  /**
-   * @param {number} cx
-   * @param {number} cy
-   * @param {number} holdMs
-   * @param {number} tempoFactor
-   */
+  get active() {
+    return this.particles.length > 0 || this.rippleAlpha > 0;
+  }
+
   trigger(cx, cy, holdMs, tempoFactor) {
+    const perf = getPerf();
     this._cx = cx;
     this._cy = cy;
     this.rippleRadius = 0;
     this.rippleAlpha = 0.6 + tempoFactor * 0.3;
 
-    const count = 12 + Math.floor(tempoFactor * 20);
+    const count = Math.min(
+      perf.particleBurst,
+      8 + Math.floor(tempoFactor * (perf.particleBurst - 8)),
+    );
     const speed = (3 + holdMs * 0.01) * (1 + tempoFactor * 2);
     const sizeBase = (1 - tempoFactor) * 8 + 3;
 
     for (let i = 0; i < count; i++) {
+      if (this.particles.length >= perf.particleCap) {
+        this.particles.shift();
+      }
       const angle = (Math.PI * 2 / count) * i + (Math.random() - 0.5) * 0.5;
       const spd = speed * (0.7 + Math.random() * 0.6);
       this.particles.push({
@@ -44,17 +48,16 @@ export class ParticleWave {
     }
   }
 
-  /**
-   * @param {number} dt
-   * @param {number} tempoFactor
-   */
   update(dt, tempoFactor) {
+    if (!this.active) return;
+
     if (this.rippleAlpha > 0) {
       this.rippleRadius += (80 + tempoFactor * 120) * dt;
       this.rippleAlpha -= dt * 0.8;
     }
 
-    const interact = tempoFactor > 0.4;
+    const perf = getPerf();
+    const interact = perf.particleInteract && tempoFactor > 0.4;
     const repulse = tempoFactor > 0.7;
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -91,70 +94,53 @@ export class ParticleWave {
     }
   }
 
-  /**
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {import('../core/palette.js').Palette} palette
-   * @param {number} tempoFactor
-   */
   draw(ctx, palette, tempoFactor) {
+    if (!this.active) return;
+
+    const colors = [palette.primary, palette.secondary, palette.accent];
+
     if (this.rippleAlpha > 0) {
       ctx.save();
       ctx.globalAlpha = this.rippleAlpha;
       ctx.strokeStyle = palette.accent;
       ctx.lineWidth = 2;
-      if (tempoFactor > 0.6) {
-        ctx.shadowColor = palette.glow;
-        ctx.shadowBlur = 20;
-      }
+      applyGlow(ctx, palette, tempoFactor, 0.6);
       ctx.beginPath();
       ctx.arc(this._cx, this._cy, this.rippleRadius, 0, Math.PI * 2);
       ctx.stroke();
+      clearGlow(ctx);
       ctx.restore();
     }
-
-    const colors = [palette.primary, palette.secondary, palette.accent];
-    const glow = tempoFactor > 0.6;
 
     for (const p of this.particles) {
-      ctx.save();
-      ctx.globalAlpha = p.life * 0.8;
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rotation);
+      const alpha = p.life * 0.8;
+      if (alpha < 0.02) continue;
 
       const color = colors[p.shape % colors.length];
-      ctx.fillStyle = color;
-      if (glow) {
-        ctx.shadowColor = palette.glow;
-        ctx.shadowBlur = 12;
-      }
-
       const s = p.size * p.life;
-      switch (p.shape) {
-        case 0:
-          ctx.fillRect(-s / 2, -s / 2, s, s);
-          break;
-        case 1: {
-          ctx.beginPath();
-          ctx.moveTo(0, -s);
-          ctx.lineTo(s * 0.866, s * 0.5);
-          ctx.lineTo(-s * 0.866, s * 0.5);
-          ctx.closePath();
-          ctx.fill();
-          break;
-        }
-        default: {
-          ctx.lineWidth = s * 0.3;
-          ctx.strokeStyle = color;
-          ctx.beginPath();
-          ctx.moveTo(-s, 0);
-          ctx.lineTo(s, 0);
-          ctx.moveTo(0, -s);
-          ctx.lineTo(0, s);
-          ctx.stroke();
-          break;
-        }
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+
+      if (p.shape === 0) {
+        ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+      } else if (p.shape === 1) {
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - s);
+        ctx.lineTo(p.x + s * 0.866, p.y + s * 0.5);
+        ctx.lineTo(p.x - s * 0.866, p.y + s * 0.5);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = s * 0.3;
+        ctx.beginPath();
+        ctx.moveTo(p.x - s, p.y);
+        ctx.lineTo(p.x + s, p.y);
+        ctx.moveTo(p.x, p.y - s);
+        ctx.lineTo(p.x, p.y + s);
+        ctx.stroke();
       }
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 }
