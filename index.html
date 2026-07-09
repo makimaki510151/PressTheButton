@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>連動幾何学プッシャー</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="ui">
+    <div id="counter">
+      <span id="press-count">0000</span>
+      <span id="bpm-display">--- BPM</span>
+    </div>
+    <button id="main-button" aria-label="押す">
+      <span class="button-inner"></span>
+    </button>
+    <p id="hint">クリック / タップで押す</p>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
